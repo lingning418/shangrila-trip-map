@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>香格里拉行程地图</title>
+<meta name="description" content="香格里拉旅行可视化：景点位置、驾车路线与当日天气。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M3 25 12 9l6 10 3-5 8 11Z' fill='%23a8452c'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<div id="map" aria-label="地图"></div>
+
+<div id="map-empty" class="map-empty" hidden>
+  <div class="map-empty-card card">
+    <div class="me-title">还没有加载地图</div>
+    <p>填写高德地图 Key 后即可看到景点位置与真实驾车路线。左侧行程与右侧天气现在就能用。</p>
+    <button class="btn primary" id="btn-open-settings">填写高德 Key</button>
+  </div>
+</div>
+
+<header class="topbar card">
+  <div class="brand">
+    <svg class="brand-icon" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+      <path d="M3 25 12 9l6 10 3-5 8 11Z" fill="#a8452c"/>
+      <path d="M12 9l2.4 4.1L17 17.4" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/>
+    </svg>
+    <div class="brand-text">
+      <h1>香格里拉行程地图</h1>
+      <p id="trip-sub">—</p>
+    </div>
+  </div>
+  <button class="icon-btn" id="btn-settings" title="设置（高德 Key）" aria-label="设置">
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="3.1"/>
+      <path d="M12 2.9v2.5M12 18.6v2.5M21.1 12h-2.5M5.4 12H2.9M18.4 5.6l-1.8 1.8M7.4 16.6l-1.8 1.8M18.4 18.4l-1.8-1.8M7.4 7.4 5.6 5.6"/>
+    </svg>
+  </button>
+</header>
+
+<aside id="panel-left" class="panel card">
+  <div class="panel-head">
+    <div class="panel-head-main">
+      <div class="panel-title">行程安排</div>
+      <div class="panel-sub">点击日期或景点即可切换</div>
+    </div>
+    <label class="date-field">
+      <span>出发日</span>
+      <input type="date" id="start-date">
+    </label>
+  </div>
+  <div id="days" class="days"></div>
+  <footer class="panel-foot">
+    <button id="btn-add-day" class="ghost-btn">＋ 增加一天</button>
+    <p class="panel-hint">↑↓ 调整顺序，悬停景点可删除</p>
+  </footer>
+</aside>
+
+<aside id="panel-right" class="panel card">
+  <div id="weather-slot"></div>
+  <div id="summary-slot"></div>
+  <div id="tips-slot"></div>
+  <p class="attribution">天气数据 © Open-Meteo · 地图 © 高德地图</p>
+</aside>
+
+<button id="btn-toggle-left" class="map-chip left-chip">行程列表</button>
+<button id="btn-fit" class="map-chip fit-chip">全览行程</button>
+
+<!-- 景点库 -->
+<div id="library" class="overlay" hidden>
+  <div class="modal card library-modal" role="dialog" aria-modal="true" aria-label="添加景点">
+    <header class="modal-head">
+      <h2>添加景点</h2>
+      <div class="lib-target-wrap">添加到 <select id="lib-target"></select></div>
+      <button class="icon-btn" data-close-library aria-label="关闭">✕</button>
+    </header>
+    <div class="lib-search">
+      <input id="lib-search" type="search" placeholder="搜索景点或标签，如：雪山 / 徒步 / 顺路">
+    </div>
+    <div id="lib-grid" class="lib-grid"></div>
+  </div>
+</div>
+
+<!-- 设置 -->
+<div id="settings" class="overlay" hidden>
+  <div class="modal card settings-modal" role="dialog" aria-modal="true" aria-label="设置">
+    <header class="modal-head">
+      <h2>设置 · 高德地图 Key</h2>
+      <button class="icon-btn" data-close-settings aria-label="关闭">✕</button>
+    </header>
+    <div class="settings-body">
+      <p class="hint">
+        高德 JS API 对个人开发者免费。在
+        <a href="https://console.amap.com/dev/key/app" target="_blank" rel="noreferrer">console.amap.com</a>
+        创建应用后「添加 Key」，服务平台选择 <b>Web端(JS API)</b>；2021 年 12 月后申请的 Key 还需要配套的
+        <b>安全密钥 (jscode)</b>。
+      </p>
+      <label class="field">
+        <span>高德 Key</span>
+        <input id="input-key" autocomplete="off" placeholder="粘贴 Web端(JS API) Key">
+      </label>
+      <label class="field">
+        <span>安全密钥（jscode）</span>
+        <input id="input-sec" autocomplete="off" placeholder="粘贴安全密钥">
+      </label>
+      <div class="settings-actions">
+        <button class="btn primary" id="btn-save-key">保存并加载地图</button>
+        <button class="btn" id="btn-reset-plan">恢复示例行程</button>
+        <button class="btn" id="btn-clear-cache">清除地图缓存</button>
+      </div>
+      <p class="hint small">Key、行程与路线缓存都只保存在本机浏览器（localStorage），不会上传到任何服务器。</p>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
