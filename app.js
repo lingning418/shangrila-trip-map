@@ -729,6 +729,31 @@ function updateSegText(di, i) {
   setSegText(di, i, segTextFor(di, i));
 }
 
+/* 按所选交通方式汇总当天在途时间（距离取驾车参考值） */
+function computeLegTotals(di) {
+  const day = state.plan.days[di];
+  if (!day || day.stops.length < 2) return null;
+  let time = 0;
+  let distance = 0;
+  let any = false;
+  let estimated = false;
+  for (let i = 0; i < day.stops.length - 1; i++) {
+    const info = state.segInfo[`${di}-${i}`];
+    if (!info) continue;
+    const leg = (day.legs && day.legs[i]) || { mode: 'drive' };
+    any = true;
+    distance += info.distance;
+    if (info.src !== 'amap') estimated = true;
+    switch (leg.mode) {
+      case 'walk': time += info.distance / 1000 / 4.5 * 3600; estimated = true; break;
+      case 'bike': time += info.distance / 1000 / 15 * 3600; estimated = true; break;
+      case 'bus': time += info.distance / 1000 / 20 * 3600 + 600; estimated = true; break;
+      default: time += info.time;
+    }
+  }
+  return any ? { time, distance, estimated } : null;
+}
+
 async function renderRoute() {
   const token = ++state.routeToken;
   clearRouteLines();
@@ -1137,10 +1162,10 @@ function renderSummary() {
   const stops = (day ? day.stops : []).map(poiById).filter(Boolean);
   const alts = stops.map(p => p.alt).filter(a => typeof a === 'number' && !isNaN(a));
   const maxAlt = alts.length ? Math.max(...alts) : null;
-  const route = state.summaryRoute[di];
+  const totals = computeLegTotals(di);
 
-  const distTxt = route ? fmtDistance(route.distance) : '—';
-  const timeTxt = route ? fmtDuration(route.time) : '—';
+  const distTxt = totals ? fmtDistance(totals.distance) : '—';
+  const timeTxt = totals ? fmtDuration(totals.time) : '—';
 
   let alertHTML = '';
   if (maxAlt != null && maxAlt >= 4500) {
@@ -1149,8 +1174,8 @@ function renderSummary() {
     alertHTML = alertBlock('warn', '高海拔', `今日最高点 ${maxAlt} m，行动放缓、多喝水、注意保暖。`);
   }
 
-  const estNote = route && route.estimated
-    ? '<div class="muted-note">部分路段为直线估算（高德未返回驾车路线时）</div>'
+  const estNote = totals && totals.estimated
+    ? '<div class="muted-note">时间含估算（步行 / 公交 / 骑行按经验速度；距离为驾车参考）</div>'
     : '';
 
   el.innerHTML = `
@@ -1158,7 +1183,7 @@ function renderSummary() {
       <div class="subcard-title">今日概况</div>
       <div class="stat-row">
         <div class="stat"><div class="l">最高海拔</div><div class="v">${maxAlt != null ? maxAlt : '—'}<span class="u">m</span></div></div>
-        <div class="stat"><div class="l">今日车程</div><div class="v">${timeTxt}</div></div>
+        <div class="stat"><div class="l">今日在途</div><div class="v">${timeTxt}</div></div>
         <div class="stat"><div class="l">总里程</div><div class="v">${distTxt}<span class="u">km</span></div></div>
       </div>
       ${alertHTML}
@@ -1855,6 +1880,7 @@ function bindEvents() {
     day.legs[i].mode = TRANSPORT_MODES[sel.value] ? sel.value : 'drive';
     savePlanSoon();
     updateSegText(di, i);
+    renderSummary();
   });
 
   /* 路段交通详情（手动填写，随计划保存） */
