@@ -105,10 +105,10 @@ function defaultPlan() {
   return {
     startDate: todayISO(),
     days: [
-      { stops: ['dukezong', 'songzanlin'] },
-      { stops: ['pudacuo'] },
-      { stops: ['napahai', 'shika'] },
-      { stops: ['balagezong'] }
+      { stops: ['dukezong', 'songzanlin'], note: '' },
+      { stops: ['pudacuo'], note: '' },
+      { stops: ['napahai', 'shika'], note: '' },
+      { stops: ['balagezong'], note: '' }
     ]
   };
 }
@@ -122,7 +122,8 @@ function loadPlan() {
         p.days = p.days.slice(0, MAX_DAYS).map(d => ({
           stops: Array.isArray(d.stops)
             ? d.stops.filter(id => POIS.some(p => p.id === id) || initialCustomPois.some(p => p.id === id))
-            : []
+            : [],
+          note: typeof d.note === 'string' ? d.note : ''
         }));
         return p;
       }
@@ -134,6 +135,10 @@ function loadPlan() {
 function savePlan() {
   try { localStorage.setItem(LS_KEYS.plan, JSON.stringify(state.plan)); } catch (e) { /* 存储已满时忽略 */ }
 }
+const savePlanSoon = debounce(savePlan, 400);
+
+/* 每日备注的展开/收起状态（仅界面状态，不持久化） */
+const noteUi = {};
 
 function loadGeoCache() {
   try { return JSON.parse(localStorage.getItem(LS_KEYS.geo)) || {}; } catch (e) { return {}; }
@@ -886,6 +891,9 @@ function renderDays() {
     const stops = day.stops;
     const alts = stops.map(id => poiById(id)).filter(Boolean).map(p => p.alt);
     const maxAlt = alts.length ? Math.max(...alts) : null;
+    const note = day.note || '';
+    const noteOpen = noteUi[di] !== undefined ? noteUi[di] : !!note.trim();
+    const notePreview = note.trim() ? escapeHtml(note.trim().split('\n')[0].slice(0, 42)) : '写下今天的提醒…';
 
     const card = document.createElement('section');
     card.className = 'day-card' + (isActive ? ' active' : '');
@@ -924,6 +932,7 @@ function renderDays() {
             : '还没有安排景点'}</div>
         </div>
         <div class="day-wx" data-wxday="${di}" title="当天第一站的天气">…</div>
+        ${note.trim() ? '<span class="day-note-badge" title="有备注">✎</span>' : ''}
         ${state.plan.days.length > 1 ? `<button class="icon-btn mini day-del" data-delday="${di}" title="删除这一天">✕</button>` : ''}
       </header>
       ${isActive ? `
@@ -933,6 +942,16 @@ function renderDays() {
             <button class="add-stop" data-add-stop>＋ 添加景点</button>
             <button class="day-del-inline" data-delday="${di}">删除本天</button>
           </div>
+          <div class="day-note ${noteOpen ? 'open' : ''}" data-note-day="${di}">
+            <button type="button" class="day-note-head" data-toggle-note="${di}">
+              <span class="day-note-title">备注</span>
+              <span class="day-note-preview">${notePreview}</span>
+              <span class="day-note-chevron" aria-hidden="true">▾</span>
+            </button>
+            <div class="day-note-body" ${noteOpen ? '' : 'hidden'}>
+              <textarea class="day-note-input" data-note-input="${di}" rows="3" placeholder="装备、预约、集合时间、想到的事……">${escapeHtml(note)}</textarea>
+            </div>
+          </div>
         </div>` : ''}`;
 
     wrap.appendChild(card);
@@ -940,6 +959,24 @@ function renderDays() {
 
   wrap.scrollTop = prevScroll;
   state.plan.days.forEach((_, di) => loadDayWxBadge(di));
+}
+
+function toggleDayNote(di) {
+  const wrap = document.querySelector(`.day-note[data-note-day="${di}"]`);
+  if (!wrap) return;
+  const body = wrap.querySelector('.day-note-body');
+  if (!body) return;
+  const willOpen = body.hidden;
+  body.hidden = !willOpen;
+  wrap.classList.toggle('open', willOpen);
+  noteUi[di] = willOpen;
+  if (willOpen) {
+    const ta = body.querySelector('textarea');
+    if (ta) {
+      ta.focus();
+      try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch (e) { /* ignore */ }
+    }
+  }
 }
 
 async function loadDayWxBadge(di) {
@@ -1311,7 +1348,7 @@ function addDay() {
     toast(`最多支持 ${MAX_DAYS} 天`);
     return;
   }
-  state.plan.days.push({ stops: [] });
+  state.plan.days.push({ stops: [], note: '' });
   state.selDay = state.plan.days.length - 1;
   state.selPoi = null;
   state.summaryRoute = {};
@@ -1328,6 +1365,7 @@ function removeDay(di) {
   state.selPoi = null;
   state.summaryRoute = {};
   state.dayWxStamp = {};
+  Object.keys(noteUi).forEach(k => { delete noteUi[k]; });
   savePlan();
   refreshAll();
 }
@@ -1572,6 +1610,9 @@ function saveSettings() {
 function bindEvents() {
   /* 行程列表 */
   $('#days').addEventListener('click', e => {
+    const noteToggle = e.target.closest('[data-toggle-note]');
+    if (noteToggle) { toggleDayNote(Number(noteToggle.dataset.toggleNote)); return; }
+
     const delDayBtn = e.target.closest('[data-delday]');
     if (delDayBtn) { removeDay(Number(delDayBtn.dataset.delday)); return; }
 
@@ -1593,6 +1634,23 @@ function bindEvents() {
 
     const head = e.target.closest('[data-day]');
     if (head) { selectDay(Number(head.dataset.day)); }
+  });
+
+  /* 每日备注输入（防抖保存，避免打断输入） */
+  $('#days').addEventListener('input', e => {
+    const ta = e.target.closest('[data-note-input]');
+    if (!ta) return;
+    const di = Number(ta.dataset.noteInput);
+    const day = state.plan.days[di];
+    if (!day) return;
+    day.note = ta.value;
+    const wrap = ta.closest('.day-note');
+    const preview = wrap ? wrap.querySelector('.day-note-preview') : null;
+    if (preview) {
+      const firstLine = ta.value.trim().split('\n')[0].slice(0, 42);
+      preview.textContent = firstLine || '写下今天的提醒…';
+    }
+    savePlanSoon();
   });
 
   $('#btn-add-day').addEventListener('click', addDay);
@@ -1621,6 +1679,7 @@ function bindEvents() {
     state.selPoi = null;
     state.summaryRoute = {};
     state.dayWxStamp = {};
+    Object.keys(noteUi).forEach(k => { delete noteUi[k]; });
     state.selPoi = null;
     savePlan();
     refreshAll();
@@ -1745,7 +1804,10 @@ function closeMobileDrawer() {
   if (panel) panel.classList.remove('open');
 }
 
+let booted = false;
 function boot() {
+  if (booted) return;
+  booted = true;
   bindEvents();
   $('#start-date').value = state.plan.startDate;
 

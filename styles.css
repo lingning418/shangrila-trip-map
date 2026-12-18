@@ -351,6 +351,56 @@ input, select { font-family: inherit; }
 }
 .day-del-inline:hover { color: #b03a2e; border-color: rgba(176, 58, 46, 0.35); }
 
+/* 每日备注 */
+.day-note {
+  margin-top: 8px;
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  background: #fafafa;
+  overflow: hidden;
+}
+.day-note-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--ink-2);
+  text-align: left;
+}
+.day-note-title { flex: none; font-weight: 600; color: var(--ink); }
+.day-note-preview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-3);
+}
+.day-note-chevron { flex: none; font-size: 10px; color: var(--ink-3); transition: transform 0.15s; }
+.day-note.open .day-note-chevron { transform: rotate(180deg); }
+.day-note-body { padding: 0 8px 8px; }
+.day-note-input {
+  width: 100%;
+  min-height: 64px;
+  max-height: 180px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  padding: 7px 9px;
+  font-size: 12px;
+  line-height: 1.65;
+  font-family: var(--font);
+  background: #fff;
+  color: var(--ink);
+  resize: vertical;
+}
+.day-note-input:focus { outline: 2px solid rgba(168, 69, 44, 0.22); }
+.day-note-badge { flex: none; font-size: 11px; color: var(--ink-3); }
+
 /* ---------------- 右侧面板 ---------------- */
 #panel-right {
   right: 14px;
