@@ -35,6 +35,16 @@ const LS_KEYS = {
 
 const MAX_DAYS = 8;
 
+/* 路段交通方式：drive/charter/other 使用高德驾车结果；其余按经验速度估算 */
+const TRANSPORT_MODES = {
+  drive: { label: '驾车' },
+  bus: { label: '公交' },
+  walk: { label: '步行' },
+  bike: { label: '骑行' },
+  charter: { label: '包车' },
+  other: { label: '其他' }
+};
+
 /* 默认高德 Key（来自 api.txt）。首次打开即可直接加载地图；
    如需更换，用页面右上角「设置」覆盖，覆盖值存 localStorage。
    注意：JS API Key 会随网页源码暴露，这是高德网页应用的常规形态。 */
@@ -123,7 +133,8 @@ function loadPlan() {
           stops: Array.isArray(d.stops)
             ? d.stops.filter(id => POIS.some(p => p.id === id) || initialCustomPois.some(p => p.id === id))
             : [],
-          note: typeof d.note === 'string' ? d.note : ''
+          note: typeof d.note === 'string' ? d.note : '',
+          legs: normalizeLegs(d.legs)
         }));
         return p;
       }
@@ -166,6 +177,21 @@ function getAmapSec() { return localStorage.getItem(LS_KEYS.sec) || AMAP_DEFAULT
 /* ---------------- 全局状态 ---------------- */
 const initialCustomPois = loadCustomPois();
 
+/* 路段数据（交通方式 + 详情）规整 */
+function normalizeLegs(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.map(l => ({
+    mode: l && TRANSPORT_MODES[l.mode] ? l.mode : 'drive',
+    detail: l && typeof l.detail === 'string' ? l.detail : ''
+  }));
+}
+function syncLegs(day) {
+  const n = Math.max(0, day.stops.length - 1);
+  if (!Array.isArray(day.legs)) day.legs = [];
+  while (day.legs.length < n) day.legs.push({ mode: 'drive', detail: '' });
+  if (day.legs.length > n) day.legs.length = n;
+}
+
 const state = {
   plan: loadPlan(),
   customPois: initialCustomPois,
@@ -181,6 +207,7 @@ const state = {
   routeToken: 0,
   rightToken: 0,
   summaryRoute: {},
+  segInfo: {},
   dayWxStamp: {},
   weatherPromises: new Map(),
   geoCache: loadGeoCache(),
@@ -673,6 +700,35 @@ function setSegText(di, i, text) {
   }
 }
 
+/* 按交通方式生成路段文案：驾车/包车/其他用高德结果，其余按经验速度估算 */
+function segTextFor(di, i) {
+  const day = state.plan.days[di];
+  const leg = day && day.legs && day.legs[i] ? day.legs[i] : { mode: 'drive' };
+  const info = state.segInfo[`${di}-${i}`];
+  if (!info) return '路线计算中…';
+
+  const label = (TRANSPORT_MODES[leg.mode] || TRANSPORT_MODES.drive).label;
+  const km = info.distance / 1000;
+  const dist = `${fmtDistance(info.distance)} km`;
+
+  switch (leg.mode) {
+    case 'walk':
+      return `${label}约 ${fmtDuration(km / 4.5 * 3600)} · ${dist} · 估算`;
+    case 'bike':
+      return `${label}约 ${fmtDuration(km / 15 * 3600)} · ${dist} · 估算`;
+    case 'bus':
+      return `${label}约 ${fmtDuration(km / 20 * 3600 + 600)} · ${dist} · 估算`;
+    default: {
+      const base = `${fmtDuration(info.time)} · ${dist}${info.src !== 'amap' ? ' · 估算' : ''}`;
+      return leg.mode === 'drive' ? base : `${label} ${base}`;
+    }
+  }
+}
+
+function updateSegText(di, i) {
+  setSegText(di, i, segTextFor(di, i));
+}
+
 async function renderRoute() {
   const token = ++state.routeToken;
   clearRouteLines();
@@ -701,8 +757,9 @@ async function renderRoute() {
     totals.time += r.time;
     totals.estimated = totals.estimated || r.src !== 'amap';
     state.summaryRoute[di] = { ...totals };
+    state.segInfo[`${di}-${i}`] = { distance: r.distance, time: r.time, src: r.src };
     drawRouteLine(r, color);
-    setSegText(di, i, `${fmtDuration(r.time)} · ${fmtDistance(r.distance)} km${r.src !== 'amap' ? ' · 估算' : ''}`);
+    updateSegText(di, i);
     renderSummary();
   }
 }
@@ -889,6 +946,7 @@ function renderDays() {
     const isActive = di === state.selDay;
     const date = dayDate(di);
     const stops = day.stops;
+    syncLegs(day);
     const alts = stops.map(id => poiById(id)).filter(Boolean).map(p => p.alt);
     const maxAlt = alts.length ? Math.max(...alts) : null;
     const note = day.note || '';
@@ -915,7 +973,20 @@ function renderDays() {
             <button data-delstop="${i}" title="移出当天" >✕</button>
           </div>
         </li>
-        ${i < stops.length - 1 ? `<li class="seg" id="seg-${di}-${i}"><span class="seg-text">—</span></li>` : ''}`;
+        ${i < stops.length - 1 ? (() => {
+          const leg = day.legs[i] || { mode: 'drive', detail: '' };
+          const mode = TRANSPORT_MODES[leg.mode] ? leg.mode : 'drive';
+          return `<li class="seg-block" id="seg-${di}-${i}" data-leg-day="${di}">
+            <div class="leg-row">
+              <span class="leg-arrow">↓</span>
+              <select class="leg-mode" data-leg-mode="${i}" title="交通方式">
+                ${Object.entries(TRANSPORT_MODES).map(([k, v]) => `<option value="${k}"${k === mode ? ' selected' : ''}>${v.label}</option>`).join('')}
+              </select>
+              <span class="seg-text">—</span>
+            </div>
+            <input class="leg-detail" data-leg-detail="${i}" value="${escapeHtml(leg.detail || '')}" placeholder="交通工具详情，如 3 路公交 / 包车电话">
+          </li>`;
+        })() : ''}`;
     }).join('');
 
     card.innerHTML = `
@@ -1313,6 +1384,7 @@ function addPoiToDay(poiId, di) {
     return;
   }
   day.stops.push(poiId);
+  syncLegs(day);
   state.selDay = di;
   state.selPoi = null;
   state.summaryRoute = {};
@@ -1325,6 +1397,7 @@ function removeStop(i) {
   const day = state.plan.days[state.selDay];
   if (!day || !day.stops[i]) return;
   day.stops.splice(i, 1);
+  syncLegs(day);
   state.summaryRoute = {};
   savePlan();
   refreshAll();
@@ -1338,6 +1411,7 @@ function moveStop(i, dir) {
   const tmp = day.stops[i];
   day.stops[i] = day.stops[j];
   day.stops[j] = tmp;
+  syncLegs(day);
   state.summaryRoute = {};
   savePlan();
   refreshAll();
@@ -1653,7 +1727,8 @@ function applySyncData(data) {
   const ids = new Set(POIS.map(p => p.id).concat(custom.map(p => p.id)));
   const days = data.plan.days.slice(0, MAX_DAYS).map(d => ({
     stops: Array.isArray(d.stops) ? d.stops.filter(id => ids.has(id)) : [],
-    note: typeof d.note === 'string' ? d.note : ''
+    note: typeof d.note === 'string' ? d.note : '',
+    legs: normalizeLegs(d.legs)
   }));
   const startDate = /^\d{4}-\d{2}-\d{2}$/.test(data.plan.startDate) ? data.plan.startDate : todayISO();
 
@@ -1762,6 +1837,39 @@ function bindEvents() {
       const firstLine = ta.value.trim().split('\n')[0].slice(0, 42);
       preview.textContent = firstLine || '写下今天的提醒…';
     }
+    savePlanSoon();
+  });
+
+  /* 路段交通方式切换 */
+  $('#days').addEventListener('change', e => {
+    const sel = e.target.closest('[data-leg-mode]');
+    if (!sel) return;
+    const wrap = sel.closest('[data-leg-day]');
+    if (!wrap) return;
+    const di = Number(wrap.dataset.legDay);
+    const i = Number(sel.dataset.legMode);
+    const day = state.plan.days[di];
+    if (!day) return;
+    syncLegs(day);
+    if (!day.legs[i]) day.legs[i] = { mode: 'drive', detail: '' };
+    day.legs[i].mode = TRANSPORT_MODES[sel.value] ? sel.value : 'drive';
+    savePlanSoon();
+    updateSegText(di, i);
+  });
+
+  /* 路段交通详情（手动填写，随计划保存） */
+  $('#days').addEventListener('input', e => {
+    const input = e.target.closest('[data-leg-detail]');
+    if (!input) return;
+    const wrap = input.closest('[data-leg-day]');
+    if (!wrap) return;
+    const di = Number(wrap.dataset.legDay);
+    const i = Number(input.dataset.legDetail);
+    const day = state.plan.days[di];
+    if (!day) return;
+    syncLegs(day);
+    if (!day.legs[i]) day.legs[i] = { mode: 'drive', detail: '' };
+    day.legs[i].detail = input.value;
     savePlanSoon();
   });
 

@@ -315,22 +315,44 @@ input, select { font-family: inherit; }
 .stop-actions button:hover { background: #f0f0f0; color: var(--ink); }
 .stop-actions button:disabled { opacity: 0.25; cursor: default; background: transparent; }
 
-.seg {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 1px 0 1px 2px;
+/* 路段：交通方式 + 详情 */
+.seg-block {
+  padding: 2px 0 5px 29px;
+  list-style: none;
+}
+.leg-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.leg-arrow { color: var(--day); opacity: 0.75; font-size: 11px; }
+.leg-mode {
+  appearance: none;
+  -webkit-appearance: none;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  background-color: #fff;
+  background-image: linear-gradient(45deg, transparent 50%, #9c9c9c 50%), linear-gradient(135deg, #9c9c9c 50%, transparent 50%);
+  background-position: calc(100% - 8px) 52%, calc(100% - 4px) 52%;
+  background-size: 4px 4px, 4px 4px;
+  background-repeat: no-repeat;
+  color: var(--ink-2);
   font-size: 10.5px;
-  color: var(--ink-3);
-  font-variant-numeric: tabular-nums;
+  font-family: var(--font);
+  padding: 1px 18px 1px 6px;
+  cursor: pointer;
 }
-.seg::before {
-  content: "↓";
-  color: var(--day);
-  opacity: 0.75;
-  font-size: 11px;
-  margin-left: 4px;
+.leg-mode:focus { outline: 2px solid rgba(168, 69, 44, 0.2); }
+.seg-text { font-size: 10.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.leg-detail {
+  width: 100%;
+  margin-top: 4px;
+  padding: 3px 8px;
+  border: 1px dashed rgba(11, 11, 11, 0.16);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 10.5px;
+  font-family: var(--font);
 }
+.leg-detail::placeholder { color: var(--ink-3); }
+.leg-detail:focus { outline: 2px solid rgba(168, 69, 44, 0.2); border-style: solid; background: #fff; }
 
 .add-stop {
   margin-top: 7px;
