@@ -54,6 +54,7 @@
   <div id="days" class="days"></div>
   <footer class="panel-foot">
     <button id="btn-add-day" class="ghost-btn">＋ 增加一天</button>
+    <button id="btn-sync" class="sync-link">⇄ 同步到其他设备</button>
     <p class="panel-hint">↑↓ 调整顺序，悬停景点可删除</p>
   </footer>
 </aside>
@@ -174,6 +175,27 @@
 </div>
 
 <div id="toast" class="toast" hidden></div>
+
+<!-- 同步到其他设备 -->
+<div id="sync" class="overlay" hidden>
+  <div class="modal card sync-modal" role="dialog" aria-modal="true" aria-label="同步到其他设备">
+    <header class="modal-head">
+      <h2>同步到其他设备</h2>
+      <button class="icon-btn" data-close-sync aria-label="关闭">✕</button>
+    </header>
+    <div class="settings-body">
+      <p class="hint">行程、备注和自定义景点都只存在当前设备。生成同步链接后发给自己（微信 / 备忘录），在手机或另一台电脑上打开链接，确认导入即可。</p>
+      <label class="field">
+        <span>同步链接</span>
+        <div class="sync-link-row">
+          <input id="sync-link" readonly placeholder="生成中…">
+          <button class="btn primary" id="btn-copy-sync">复制</button>
+        </div>
+      </label>
+      <p class="hint small">链接本身就包含你的行程数据（编码在 # 之后，不会发送到服务器）。请勿公开分享。导入会覆盖目标设备上的现有行程。</p>
+    </div>
+  </div>
+</div>
 
 <script src="data.js"></script>
 <script src="app.js"></script>

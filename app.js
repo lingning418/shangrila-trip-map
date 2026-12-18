@@ -1576,6 +1576,118 @@ function deleteCustomPoi(id) {
 }
 
 /* ============================================================
+   设备间同步（数据编码进链接，无需服务器）
+   ============================================================ */
+function b64urlEncode(str) {
+  return btoa(unescape(encodeURIComponent(str)))
+    .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+function b64urlDecode(str) {
+  let s = str.replace(/-/g, '+').replace(/_/g, '/');
+  while (s.length % 4) s += '=';
+  return decodeURIComponent(escape(atob(s)));
+}
+
+function buildSyncLink() {
+  const payload = { v: 1, at: Date.now(), plan: state.plan, customPois: state.customPois };
+  return `${location.origin}${location.pathname}#sync=${b64urlEncode(JSON.stringify(payload))}`;
+}
+
+function openSyncModal() {
+  const overlay = $('#sync');
+  if (!overlay) return;
+  overlay.hidden = false;
+  const input = $('#sync-link');
+  input.value = '';
+  input.placeholder = '生成中…';
+  setTimeout(() => {
+    try { input.value = buildSyncLink(); } catch (e) { toast('生成同步链接失败'); }
+  }, 0);
+}
+function closeSyncModal() {
+  const overlay = $('#sync');
+  if (overlay) overlay.hidden = true;
+}
+
+function fallbackCopy(input, done) {
+  input.removeAttribute('readonly');
+  input.select();
+  try { input.setSelectionRange(0, input.value.length); } catch (e) { /* ignore */ }
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+  input.setAttribute('readonly', 'readonly');
+  if (ok) done(); else toast('复制失败：请长按/右键手动复制');
+}
+
+function copySyncLink() {
+  const input = $('#sync-link');
+  if (!input || !input.value) return;
+  const done = () => toast('链接已复制，发给自己即可');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(input.value).then(done).catch(() => fallbackCopy(input, done));
+  } else {
+    fallbackCopy(input, done);
+  }
+}
+
+function parseSyncHash(hash) {
+  const h = hash || location.hash || '';
+  const m = /^#sync=([A-Za-z0-9\-_]+)$/.exec(h);
+  if (!m) return null;
+  try {
+    const data = JSON.parse(b64urlDecode(m[1]));
+    if (!data || !data.plan || typeof data.plan.startDate !== 'string' || !Array.isArray(data.plan.days)) return null;
+    return data;
+  } catch (e) { return null; }
+}
+
+function sanitizeImportedPois(list) {
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter(p => p && p.id && p.name && typeof p.lng === 'number' && typeof p.lat === 'number')
+    .map(p => ({ ...p, custom: true, gcj: true, area: p.area || '自定义', tags: Array.isArray(p.tags) ? p.tags : ['自定义'] }));
+}
+
+function applySyncData(data) {
+  const custom = sanitizeImportedPois(data.customPois);
+  const ids = new Set(POIS.map(p => p.id).concat(custom.map(p => p.id)));
+  const days = data.plan.days.slice(0, MAX_DAYS).map(d => ({
+    stops: Array.isArray(d.stops) ? d.stops.filter(id => ids.has(id)) : [],
+    note: typeof d.note === 'string' ? d.note : ''
+  }));
+  const startDate = /^\d{4}-\d{2}-\d{2}$/.test(data.plan.startDate) ? data.plan.startDate : todayISO();
+
+  state.plan = { startDate, days: days.length ? days : defaultPlan().days };
+  state.customPois = custom;
+  state.selDay = 0;
+  state.selPoi = null;
+  state.summaryRoute = {};
+  state.dayWxStamp = {};
+  Object.keys(noteUi).forEach(k => { delete noteUi[k]; });
+  savePlan();
+  saveCustomPois();
+  refreshAll();
+}
+
+function maybeImportFromHash() {
+  const data = parseSyncHash();
+  if (!data) return;
+
+  const startOk = /^\d{4}-\d{2}-\d{2}$/.test(data.plan.startDate);
+  const n = data.plan.days.length;
+  const count = Array.isArray(data.customPois) ? data.customPois.length : 0;
+  const label = startOk ? fmtMD(data.plan.startDate) + ' 起 ' : '';
+  const ok = window.confirm(
+    `检测到同步数据：${label}${n} 天${count ? '，含 ' + count + ' 个自定义景点' : ''}。\n导入会覆盖本机当前行程，继续吗？`
+  );
+  if (ok) {
+    applySyncData(data);
+    toast('已导入最新行程');
+  }
+  try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { location.hash = ''; }
+}
+
+/* ============================================================
    设置
    ============================================================ */
 function openSettings() {
@@ -1654,6 +1766,12 @@ function bindEvents() {
   });
 
   $('#btn-add-day').addEventListener('click', addDay);
+  $('#btn-sync').addEventListener('click', openSyncModal);
+  $('#btn-copy-sync').addEventListener('click', copySyncLink);
+  const syncOverlay = $('#sync');
+  syncOverlay.addEventListener('click', e => {
+    if (e.target === syncOverlay || e.target.closest('[data-close-sync]')) closeSyncModal();
+  });
 
   $('#start-date').addEventListener('change', e => {
     const v = e.target.value;
@@ -1777,6 +1895,7 @@ function bindEvents() {
       closeLibrary();
       closeSettings();
       closeCustomPoi();
+      closeSyncModal();
       closeInfo();
     }
   });
@@ -1812,6 +1931,7 @@ function boot() {
   $('#start-date').value = state.plan.startDate;
 
   refreshAll();
+  maybeImportFromHash();
 
   if (!getAmapKey()) {
     $('#map-empty').hidden = false;

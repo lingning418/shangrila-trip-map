@@ -178,6 +178,22 @@ input, select { font-family: inherit; }
 .ghost-btn:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 .panel-hint { margin: 7px 0 0; font-size: 10.5px; color: var(--ink-3); text-align: center; }
 
+.sync-link {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  padding: 4px 0;
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.sync-link:hover { text-decoration: underline; }
+.sync-link-row { display: flex; gap: 8px; }
+.sync-link-row input { flex: 1; min-width: 0; }
+.sync-modal { width: min(560px, calc(100vw - 44px)); }
+
 /* ---------------- 天卡片 ---------------- */
 .day-card {
   border: 1px solid var(--hairline);
