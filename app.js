@@ -35,6 +35,9 @@ const LS_KEYS = {
 
 const MAX_DAYS = 8;
 
+/* 当前版本（与 GitHub Release / CHANGELOG 对应） */
+const APP_VERSION = '1.5.0';
+
 /* 路段交通方式：drive/charter/other 使用高德驾车结果；其余按经验速度估算 */
 const TRANSPORT_MODES = {
   drive: { label: '驾车' },
@@ -2062,6 +2065,11 @@ function boot() {
   if (booted) return;
   booted = true;
   bindEvents();
+
+  const versionLine = $('#version-line');
+  if (versionLine) {
+    versionLine.innerHTML = `当前版本 v${APP_VERSION} · <a href="https://github.com/lingning418/shangrila-trip-map/releases" target="_blank" rel="noreferrer">更新日志</a>`;
+  }
   $('#start-date').value = state.plan.startDate;
 
   refreshAll();
