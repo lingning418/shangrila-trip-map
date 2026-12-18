@@ -16,7 +16,10 @@ const CATEGORY_LABELS = {
   gorge: '深峡',
   village: '村落',
   viewpoint: '观景',
-  scenic: '自然景观'
+  scenic: '自然景观',
+  hotel: '住宿',
+  food: '餐饮',
+  other: '其他'
 };
 
 const POIS = [
