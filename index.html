@@ -78,8 +78,66 @@
     </header>
     <div class="lib-search">
       <input id="lib-search" type="search" placeholder="搜索景点或标签，如：雪山 / 徒步 / 顺路">
+      <button class="btn" id="btn-custom-poi">＋ 自定义景点</button>
     </div>
     <div id="lib-grid" class="lib-grid"></div>
+  </div>
+</div>
+
+<!-- 自定义景点 -->
+<div id="custom" class="overlay" hidden>
+  <div class="modal card custom-modal" role="dialog" aria-modal="true" aria-label="添加自定义景点">
+    <header class="modal-head">
+      <h2>添加自定义景点</h2>
+      <button class="icon-btn" data-close-custom aria-label="关闭">✕</button>
+    </header>
+    <div class="settings-body">
+      <label class="field">
+        <span>名称 *</span>
+        <input id="cp-name" placeholder="例如：某观景台 / 某民宿 / 某村落">
+      </label>
+      <div class="field">
+        <span>搜索位置（可选，用高德 POI 搜索自动填入坐标）</span>
+        <div class="cp-search-row">
+          <input id="cp-keyword" placeholder="地点关键词，不填则用名称搜索">
+          <button class="btn" id="btn-cp-search">搜索</button>
+        </div>
+        <div id="cp-results" class="cp-results"></div>
+        <div id="cp-selected" class="cp-selected" hidden></div>
+      </div>
+      <div class="cp-grid">
+        <label class="field">
+          <span>经度 *（GCJ-02）</span>
+          <input id="cp-lng" type="number" step="0.000001" placeholder="如 99.701234">
+        </label>
+        <label class="field">
+          <span>纬度 *（GCJ-02）</span>
+          <input id="cp-lat" type="number" step="0.000001" placeholder="如 27.812345">
+        </label>
+      </div>
+      <div class="cp-grid">
+        <label class="field">
+          <span>海拔（米）</span>
+          <input id="cp-alt" type="number" placeholder="可选">
+        </label>
+        <label class="field">
+          <span>分类</span>
+          <select id="cp-cat"></select>
+        </label>
+      </div>
+      <label class="field">
+        <span>备注</span>
+        <input id="cp-note" placeholder="可选，比如停车位置、预约方式">
+      </label>
+      <div class="settings-actions">
+        <button class="btn primary" id="btn-cp-save">保存到景点库</button>
+      </div>
+      <p class="hint small">
+        坐标也可手工获取：高德坐标拾取器
+        <a href="https://lbs.amap.com/tools/picker" target="_blank" rel="noreferrer">lbs.amap.com/tools/picker</a>
+        的经纬度即为 GCJ-02。自定义景点只保存在当前设备，可随时删除。
+      </p>
+    </div>
   </div>
 </div>
 

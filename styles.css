@@ -727,9 +727,10 @@ input, select { font-family: inherit; }
   color: var(--ink);
 }
 
-.lib-search { padding: 12px 16px 4px; }
+.lib-search { padding: 12px 16px 4px; display: flex; gap: 8px; flex-wrap: wrap; }
 .lib-search input {
-  width: 100%;
+  flex: 1;
+  min-width: 180px;
   padding: 8px 12px;
   border: 1px solid var(--hairline);
   border-radius: 10px;
@@ -737,6 +738,38 @@ input, select { font-family: inherit; }
   background: #fafafa;
 }
 .lib-search input:focus { outline: 2px solid rgba(168, 69, 44, 0.22); background: #fff; }
+.lib-search .btn { flex: none; }
+
+/* 自定义景点表单 */
+.cp-search-row { display: flex; gap: 8px; }
+.cp-search-row input { flex: 1; }
+.cp-results { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.cp-result {
+  border: 1px solid var(--hairline);
+  border-radius: 9px;
+  padding: 8px 10px;
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--ink);
+  transition: border-color 0.15s, background 0.15s;
+}
+.cp-result:hover { border-color: var(--accent); background: var(--accent-soft); }
+.cp-result b { font-weight: 600; }
+.cp-result .addr { display: block; font-size: 10.5px; color: var(--ink-3); margin-top: 2px; }
+.cp-selected {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11.5px;
+}
+.cp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.custom-modal { width: min(520px, calc(100vw - 44px)); }
+.custom-modal .settings-body { max-height: calc(100vh - 130px); }
+.poi-actions { display: flex; align-items: center; gap: 4px; flex: none; }
 
 .lib-grid {
   overflow-y: auto;

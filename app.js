@@ -29,7 +29,8 @@ const LS_KEYS = {
   key: 'sl.amap.key',
   sec: 'sl.amap.sec',
   geo: 'sl.poi.geo.v1',
-  routes: 'sl.routes.v1'
+  routes: 'sl.routes.v1',
+  custom: 'sl.custom.pois.v1'
 };
 
 const MAX_DAYS = 8;
@@ -119,7 +120,9 @@ function loadPlan() {
       const p = JSON.parse(raw);
       if (p && typeof p.startDate === 'string' && Array.isArray(p.days) && p.days.length) {
         p.days = p.days.slice(0, MAX_DAYS).map(d => ({
-          stops: Array.isArray(d.stops) ? d.stops.filter(id => poiById(id)) : []
+          stops: Array.isArray(d.stops)
+            ? d.stops.filter(id => POIS.some(p => p.id === id) || initialCustomPois.some(p => p.id === id))
+            : []
         }));
         return p;
       }
@@ -139,12 +142,28 @@ function loadRouteCache() {
   try { return JSON.parse(localStorage.getItem(LS_KEYS.routes)) || {}; } catch (e) { return {}; }
 }
 
+/* 自定义景点（只存在本机；坐标为 GCJ-02，标记 gcj: true） */
+function loadCustomPois() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(LS_KEYS.custom)) || [];
+    if (!Array.isArray(arr)) return [];
+    return arr.filter(p => p && p.id && p.name && typeof p.lng === 'number' && typeof p.lat === 'number')
+      .map(p => ({ ...p, custom: true, gcj: true, area: p.area || '自定义', tags: Array.isArray(p.tags) ? p.tags : ['自定义'] }));
+  } catch (e) { return []; }
+}
+function saveCustomPois() {
+  try { localStorage.setItem(LS_KEYS.custom, JSON.stringify(state.customPois)); } catch (e) { /* ignore */ }
+}
+
 function getAmapKey() { return localStorage.getItem(LS_KEYS.key) || AMAP_DEFAULTS.key; }
 function getAmapSec() { return localStorage.getItem(LS_KEYS.sec) || AMAP_DEFAULTS.sec; }
 
 /* ---------------- 全局状态 ---------------- */
+const initialCustomPois = loadCustomPois();
+
 const state = {
   plan: loadPlan(),
+  customPois: initialCustomPois,
   selDay: 0,
   selPoi: null,
   libDay: 0,
@@ -196,9 +215,22 @@ function wgs2gcj(lng, lat) {
 }
 
 function poiGeo(poi) {
+  /* 自定义景点保存时已是 GCJ-02，无需转换 */
+  if (poi.gcj) return [poi.lng, poi.lat];
   const c = state.geoCache[poi.id];
   if (c && typeof c.lng === 'number' && typeof c.lat === 'number') return [c.lng, c.lat];
   return wgs2gcj(poi.lng, poi.lat);
+}
+
+/* 覆盖 data.js 同名函数：内置景点 + 自定义景点一起查 */
+function poiById(id) {
+  const custom = state.customPois.find(p => p.id === id);
+  if (custom) return custom;
+  return POIS.find(p => p.id === id) || null;
+}
+
+function allPois() {
+  return POIS.concat(state.customPois);
 }
 
 function haversineKm(lng1, lat1, lng2, lat2) {
@@ -408,7 +440,7 @@ function renderMarkers() {
   const orderMap = new Map(day.stops.map((id, i) => [id, i]));
   const planSet = new Set(state.plan.days.flatMap(d => d.stops));
 
-  POIS.forEach(poi => {
+  POIS.concat(state.customPois).forEach(poi => {
     const pos = poiGeo(poi);
     const inSel = orderMap.has(poi.id);
     const inPlan = planSet.has(poi.id);
@@ -461,7 +493,7 @@ function openInfo(poi) {
       <div class="info-head">
         <div>
           <div class="info-name">${escapeHtml(poi.name)}</div>
-          <div class="info-meta">${CATEGORY_LABELS[poi.cat] || ''} · 海拔 ${poi.alt} m · ${escapeHtml(poi.area)}</div>
+          <div class="info-meta">${CATEGORY_LABELS[poi.cat] || ''} · ${poi.alt != null ? '海拔 ' + poi.alt + ' m · ' : ''}${escapeHtml(poi.area || '')}</div>
         </div>
         <button class="icon-btn mini" data-close-info aria-label="关闭">✕</button>
       </div>
@@ -866,8 +898,8 @@ function renderDays() {
         <li class="stop" data-focus="${poi.id}">
           <span class="stop-num">${i + 1}</span>
           <div class="stop-main">
-            <div class="stop-name">${escapeHtml(poi.name)}<span class="stop-alt">${poi.alt} m</span></div>
-            <div class="stop-meta">${CATEGORY_LABELS[poi.cat] || ''} · 建议停留 ${escapeHtml(poi.stay)}</div>
+            <div class="stop-name">${escapeHtml(poi.name)}<span class="stop-alt">${poi.alt != null ? poi.alt + ' m' : ''}</span></div>
+            <div class="stop-meta">${CATEGORY_LABELS[poi.cat] || ''}${poi.stay ? ' · 建议停留 ' + escapeHtml(poi.stay) : ''}</div>
           </div>
           <div class="stop-actions">
             <button data-move="up" data-i="${i}" title="上移" ${i === 0 ? 'disabled' : ''}>↑</button>
@@ -983,7 +1015,7 @@ function weatherCardHTML(wx, poi, date) {
         ${wxStat('紫外线', wx.uv != null ? Math.round(wx.uv) : '—')}
         ${wxStat('日出', wx.sunrise)}
         ${wxStat('日落', wx.sunset)}
-        ${wxStat('海拔', `${poi.alt} m`)}
+        ${wxStat('海拔', poi.alt != null ? `${poi.alt} m` : '—')}
       </div>
       <div class="wx-chart-wrap"><div id="wx-chart" class="wx-chart"></div></div>
     </section>`;
@@ -1331,9 +1363,9 @@ function closeLibrary() {
 function renderLibrary(query) {
   state.libDay = clamp(state.libDay, 0, state.plan.days.length - 1);
   const q = (query || '').trim();
-  const list = POIS.filter(p => {
+  const list = allPois().filter(p => {
     if (!q) return true;
-    const hay = p.name + (p.short || '') + p.tags.join('') + p.note + p.area;
+    const hay = p.name + (p.short || '') + p.tags.join('') + (p.note || '') + (p.area || '');
     return hay.includes(q);
   });
 
@@ -1350,17 +1382,159 @@ function renderLibrary(query) {
         <div class="poi-card-head">
           <div>
             <div class="poi-name">${escapeHtml(p.name)}</div>
-            <div class="poi-meta">${CATEGORY_LABELS[p.cat] || ''} · ${escapeHtml(p.area)} · 海拔 ${p.alt} m</div>
+            <div class="poi-meta">${CATEGORY_LABELS[p.cat] || ''} · ${escapeHtml(p.area || '')}${p.alt != null ? ' · 海拔 ' + p.alt + ' m' : ''}${p.custom ? ' · 自定义' : ''}</div>
           </div>
-          ${inTarget
-            ? `<span class="tag added">已在 Day ${state.libDay + 1}</span>`
-            : `<button class="btn small primary" data-lib-add="${p.id}">加入</button>`}
+          <div class="poi-actions">
+            ${inTarget
+              ? `<span class="tag added">已在 Day ${state.libDay + 1}</span>`
+              : `<button class="btn small primary" data-lib-add="${p.id}">加入</button>`}
+            ${p.custom ? `<button class="icon-btn mini" data-del-custom="${p.id}" title="删除自定义景点">✕</button>` : ''}
+          </div>
         </div>
         ${dayIdx >= 0 && !inTarget ? `<div class="poi-where">已在 Day ${dayIdx + 1}</div>` : ''}
-        <p class="poi-note">${escapeHtml(p.note)}</p>
-        <div class="poi-tags">${p.tags.map(t => `<span class="tag">${escapeHtml(t)}</span>`).join('')}</div>
+        <p class="poi-note">${escapeHtml(p.note || '')}</p>
+        <div class="poi-tags">${(p.tags || []).map(t => `<span class="tag">${escapeHtml(t)}</span>`).join('')}</div>
       </article>`;
   }).join('') || '<div class="lib-empty">没有匹配的景点</div>';
+}
+
+/* ============================================================
+   自定义景点
+   ============================================================ */
+let cpResults = [];
+
+function openCustomPoi() {
+  cpResults = [];
+  const overlay = $('#custom');
+  if (!overlay) return;
+  overlay.hidden = false;
+  $('#cp-name').value = '';
+  $('#cp-keyword').value = '';
+  $('#cp-lng').value = '';
+  $('#cp-lat').value = '';
+  $('#cp-alt').value = '';
+  $('#cp-note').value = '';
+  $('#cp-results').innerHTML = '';
+  $('#cp-selected').hidden = true;
+  $('#cp-cat').innerHTML = Object.entries(CATEGORY_LABELS)
+    .map(([k, v]) => `<option value="${k}"${k === 'scenic' ? ' selected' : ''}>${v}</option>`)
+    .join('');
+  setTimeout(() => $('#cp-name').focus(), 40);
+}
+
+function closeCustomPoi() {
+  const overlay = $('#custom');
+  if (overlay) overlay.hidden = true;
+}
+
+async function searchCustomPlaces() {
+  if (!state.amapReady || !window.AMap || !AMap.PlaceSearch) {
+    toast('请先配置高德 Key，再使用位置搜索');
+    return;
+  }
+  const keyword = ($('#cp-keyword').value.trim() || $('#cp-name').value.trim());
+  if (!keyword) { toast('先填写名称或搜索关键词'); return; }
+
+  const box = $('#cp-results');
+  box.innerHTML = '<div class="hint">搜索中…</div>';
+
+  const runSearch = (opts) => new Promise(resolve => {
+    try {
+      const ps = new AMap.PlaceSearch(opts);
+      ps.search(keyword, (status, result) => {
+        const pois = (status === 'complete' && result && result.poiList && result.poiList.pois)
+          ? result.poiList.pois : [];
+        resolve(pois);
+      });
+    } catch (e) { resolve([]); }
+  });
+
+  let pois = await runSearch({ city: '533400', citylimit: false, pageSize: 8 });
+  if (!pois.length) pois = await runSearch({ pageSize: 8 });
+  cpResults = pois;
+
+  if (!pois.length) {
+    box.innerHTML = '<div class="hint">没有找到相关地点，可直接手动填写经纬度</div>';
+    return;
+  }
+
+  box.innerHTML = pois.map((p, i) => {
+    const lng = p.location ? p.location.getLng() : null;
+    const lat = p.location ? p.location.getLat() : null;
+    const addr = `${p.pname || ''}${p.cityname || ''}${p.adname || ''}${p.address || ''}`;
+    return `<button type="button" class="cp-result" data-cp-i="${i}">
+      <b>${escapeHtml(p.name || '')}</b>
+      <span class="addr">${escapeHtml(addr)}</span>
+      <span class="addr">${lng != null ? lng.toFixed(6) + ', ' + lat.toFixed(6) : ''}</span>
+    </button>`;
+  }).join('');
+}
+
+function pickCustomResult(i) {
+  const p = cpResults[i];
+  if (!p || !p.location) return;
+  const lng = p.location.getLng();
+  const lat = p.location.getLat();
+  $('#cp-lng').value = lng.toFixed(6);
+  $('#cp-lat').value = lat.toFixed(6);
+  if (!$('#cp-name').value.trim() && p.name) $('#cp-name').value = p.name;
+  const sel = $('#cp-selected');
+  sel.hidden = false;
+  sel.textContent = `已选位置：${p.name}（${lng.toFixed(6)}, ${lat.toFixed(6)}）`;
+}
+
+function saveCustomPoi() {
+  const name = $('#cp-name').value.trim();
+  const lng = parseFloat($('#cp-lng').value);
+  const lat = parseFloat($('#cp-lat').value);
+  const altRaw = $('#cp-alt').value.trim();
+  const alt = altRaw === '' ? null : Number(altRaw);
+  const cat = $('#cp-cat').value || 'scenic';
+  const note = $('#cp-note').value.trim();
+
+  if (!name) { toast('请填写名称'); return; }
+  if (!isFinite(lng) || !isFinite(lat) || Math.abs(lng) > 180 || Math.abs(lat) > 90) {
+    toast('请先搜索位置，或手动填写经纬度');
+    return;
+  }
+
+  const poi = {
+    id: 'custom-' + Date.now().toString(36),
+    name,
+    cat,
+    lng: +lng.toFixed(6),
+    lat: +lat.toFixed(6),
+    alt: Number.isFinite(alt) ? alt : null,
+    area: '自定义',
+    stay: '',
+    hours: '',
+    tags: ['自定义'],
+    note: note || '自定义添加的景点。',
+    custom: true,
+    gcj: true,
+    created: Date.now()
+  };
+  state.customPois.push(poi);
+  saveCustomPois();
+  closeCustomPoi();
+  if (!$('#library').hidden) renderLibrary($('#lib-search').value);
+  renderMarkers();
+  toast(`已加入景点库：${name}`);
+}
+
+function deleteCustomPoi(id) {
+  const poi = state.customPois.find(p => p.id === id);
+  if (!poi) return;
+  if (!window.confirm(`删除自定义景点「${poi.name}」？它也会从行程中移除。`)) return;
+  state.customPois = state.customPois.filter(p => p.id !== id);
+  saveCustomPois();
+  state.plan.days.forEach(d => { d.stops = d.stops.filter(s => s !== id); });
+  savePlan();
+  state.summaryRoute = {};
+  if (state.selPoi === id) state.selPoi = null;
+  refreshAll();
+  if (!$('#library').hidden) renderLibrary($('#lib-search').value);
+  toast('已删除');
 }
 
 /* ============================================================
@@ -1478,6 +1652,11 @@ function bindEvents() {
     }
   });
   libraryOverlay.addEventListener('click', e => {
+    const delBtn = e.target.closest('[data-del-custom]');
+    if (delBtn) {
+      deleteCustomPoi(delBtn.dataset.delCustom);
+      return;
+    }
     const addBtn = e.target.closest('[data-lib-add]');
     if (addBtn) {
       addPoiToDay(addBtn.dataset.libAdd, state.libDay);
@@ -1485,6 +1664,25 @@ function bindEvents() {
     }
   });
   $('#lib-search').addEventListener('input', debounce(e => renderLibrary(e.target.value), 120));
+
+  /* 自定义景点 */
+  $('#btn-custom-poi').addEventListener('click', openCustomPoi);
+  $('#btn-cp-search').addEventListener('click', searchCustomPlaces);
+  $('#btn-cp-save').addEventListener('click', saveCustomPoi);
+  $('#cp-results').addEventListener('click', e => {
+    const item = e.target.closest('[data-cp-i]');
+    if (item) pickCustomResult(Number(item.dataset.cpI));
+  });
+  const customOverlay = $('#custom');
+  customOverlay.addEventListener('click', e => {
+    if (e.target === customOverlay || e.target.closest('[data-close-custom]')) closeCustomPoi();
+  });
+  ['cp-name', 'cp-keyword'].forEach(id => {
+    const input = document.getElementById(id);
+    if (input) input.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); searchCustomPlaces(); }
+    });
+  });
 
   const settingsOverlay = $('#settings');
   settingsOverlay.addEventListener('click', e => {
@@ -1519,6 +1717,7 @@ function bindEvents() {
     if (e.key === 'Escape') {
       closeLibrary();
       closeSettings();
+      closeCustomPoi();
       closeInfo();
     }
   });
